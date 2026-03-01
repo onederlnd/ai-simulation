@@ -3,35 +3,78 @@
 from agents.agent import Agent
 import random
 from config import MIN_LEADER_AGE
+from tribes.governance import Governance
+from utils import log
 
 
 class Tribes:
-    def __init__(self, name, governance="democracy", culture="honor"):
+    def __init__(self, name, culture="honor"):
         self.name = name
-        self.governance = governance
         self.culture = culture
         self.resources = 50
         self.agents = []
         self.land = 1
+        self.territory = []
+        self.dead_agents = []
+        self.aggression_score = 0.0
+        self.stability_score = 1.0
+        self.home_tile = None
+        self.food = 30
+        self.wood = 10
+        self.stone = 5
+        self.gold = 10
 
         # governance
         self.leader = None
-        self.government = random.choice(["dictatorship", "council", "democracy"])
-        self.council = []
+        gov_type = random.choice(["dictatorship", "council", "democracy"])
+        self.government = Governance(gov_type)
 
     def add_agents(self, num_agents):
         for i in range(num_agents):
-            self.agents.append(Agent(f"{self.name}_agent{i + 1}"))
-            self.leader = random.choice(self.agents)
+            self.agents.append(Agent())
+        self.leader = random.choice(self.agents)
 
     def total_power(self):
         return sum(a.aggression + a.intelligence for a in self.agents if a.alive)
 
     def simulate_turn(self):
-        actions = {}
+        actions = {"attack": 0, "cooperate": 0, "rebel": 0, "idle": 0}
         for agent in self.agents:
-            action = agent.decide_action(self)
-            actions[agent.name] = action
+            if agent.alive:
+                action = agent.decide_action(self)
+                actions[action] += 1
+        total = sum(actions.values())
+        if total == 0:
+            return actions
+        attack_ratio = actions["attack"] / total
+        rebel_ratio = actions["rebel"] / total
+        cooperate_ratio = actions["cooperate"] / total
+
+        self.aggression_score = round(attack_ratio, 2)
+        self.stability_score = round(1.0 - rebel_ratio, 2)
+
+        bonus = int(cooperate_ratio * 10)
+        self.resources += bonus
+
+        log(
+            f"{self.name} | attack={actions['attack']} cooperate={actions['cooperate']} rebel={actions['rebel']} idle={actions['idle']} | aggression={self.aggression_score} stability={self.stability_score} | +{bonus} resource bonus"
+        )
+
+        # role effects
+        role_counts = {"farmer": 0, "warrior": 0, "scholar": 0, "elder": 0}
+        for a in self.agents:
+            if a.alive and a.role:
+                role_counts[a.role] = role_counts.get(a.role, 0) + 1
+        farmer_bonus = role_counts["farmer"] * 2
+        self.resources += farmer_bonus
+
+        warrior_ratio = role_counts["warrior"] / max(1, sum(role_counts.values()))
+        self.aggression_score = min(1.0, self.aggression_score + warrior_ratio * 0.1)
+
+        scholar_ratio = role_counts["scholar"] / max(1, sum(role_counts.values()))
+        self.stability_score = min(1.0, self.stability_score + scholar_ratio * 0.1)
+
+        log(f"    roles: {role_counts} | +{farmer_bonus} farmer bonus")
         return actions
 
     def evolve_agents(self, mutation_rate):
@@ -43,83 +86,18 @@ class Tribes:
             if self.agents:
                 victim = random.choice(self.agents)
                 victim.alive = False
-                print(f"💀 Chaos killed {victim.name} in {self.name}")
-        self.resource = max(0, self.resources - int(self.resources * intensity))
-
-    def attempt_coup(self):
-        alive_agents = [a for a in self.agents if a.alive]
-
-        if not alive_agents or not self.leader or not self.leader.alive:
-            return
-        if self.government == "democracy":
-            return
-
-        if self.government == "dictatorship":
-            for agent in alive_agents:
-                if agent == self.leader:
-                    continue
-
-                if agent.ambition > 0.8:
-                    success_chance = agent.strength / self.leader.strength
-
-                    if random.random() < success_chance:
-                        print(f"{agent.name} assassinated {self.leader.name}!")
-                        self.leader.alive = False
-                        self.leader = agent
-                        print(f"{agent.name} is the new leader of {self.name}")
-
-        if self.government == "council":
-            for agent in alive_agents:
-                if agent == self.leader:
-                    continue
-                if agent.strength > self.leader.strength * 1.2:
-                    print(
-                        f"{agent.name} forced leadership change in council of {self.name}"
-                    )
-                    self.update_government()
-                    return
-
-    def update_government(self):
-        alive_agents = [a for a in self.agents if a.alive]
-        eligible_leaders = [a for a in alive_agents if a.age >= MIN_LEADER_AGE]
-
-        if not alive_agents:
-            self.leader = None
-            return
-
-        if self.government == "dictatorship":
-            # keep current leader unelss dead
-            if self.leader and not self.leader.alive:
-                # check for heir
-                heirs = [a for a in alive_agents if self.leader in a.parents]
-
-                if heirs:
-                    self.leader = max(heirs, key=lambda a: a.age)
-                    return
-
-            if not self.leader or not self.leader.alive:
-                if eligible_leaders:
-                    self.leader = random.choice(eligible_leaders)
-
-        elif self.government == "council":
-            # top 3 become council
-            sorted_agents = sorted(
-                eligible_leaders, key=lambda a: a.strength, reverse=True
-            )
-            self.council = sorted_agents[:3]
-            self.leader = self.council[0]
-
-        elif self.government == "democracy":
-            # new leader every cycle
-            if eligible_leaders:
-                self.leader = random.choice(eligible_leaders)
+                log(f"💀 Chaos killed {victim.name} in {self.name}")
+        self.resources = max(0, self.resources - int(self.resources * intensity))
 
     def reproduce(self, mutation_rate, resource_cost=5):
         alive_agents = [a for a in self.agents if a.alive and 18 <= a.age <= 45]
         if len(alive_agents) < 2:
             return
 
-        if self.resources < resource_cost:
+        if not self.can_reproduce():
+            return
+
+        if self.gold < resource_cost:
             return
 
         parent1, parent2 = random.sample(alive_agents, 2)
@@ -127,6 +105,50 @@ class Tribes:
         child = parent1.reproduce(parent2, mutation_rate)
 
         self.agents.append(child)
-        self.resources -= resource_cost
+        self.gold -= resource_cost
+        self.resources = self.gold
 
-        print(f"{self.name} welcomed a new child: {child.name}")
+        log(f"{self.name} welcomed a new child: {child.name}")
+
+    def update_government(self):
+        self.government.update(self)
+
+    def attempt_coup(self):
+        self.government.attempt_coup(self)
+
+    def assign_role(self, mutation_rate=0.05):
+        for agent in self.agents:
+            if not agent.alive:
+                continue
+            if agent.age >= 60:
+                agent.assign_role(self)
+                continue
+            if agent.role is None or random.random() < 0.05:
+                agent.assign_role(self)
+
+    def cleanup_dead(self):
+        dead = [a for a in self.agents if not a.alive]
+        for a in dead:
+            self.dead_agents.append(a)
+            self.agents = [a for a in self.agents if a.alive]
+
+    def consume_food(self):
+        from config import FOOD_PER_AGENT, STARVATION_THRESHOLD
+
+        alive = [a for a in self.agents if a.alive]
+        consumption = len(alive) * FOOD_PER_AGENT
+        self.food = max(0, self.food - consumption)
+
+        if self.food <= STARVATION_THRESHOLD:
+            candidates = sorted(
+                [a for a in self.agents if a.alive], key=lambda a: a.strength
+            )
+            if candidates:
+                victim = candidates[0]
+                victim.alive = False
+                log(f" {victim.name} starved in {self.name}!")
+
+    def can_reproduce(self):
+        from config import SURPLUS_REPRODUCTION
+
+        return self.food > SURPLUS_REPRODUCTION

@@ -23,11 +23,12 @@ class Agent:
         self.strength = random.random()
         self.cooperation = random.random()
         self.risk_taking = random.random()
-        self.ambition = random.uniform(0, 1)
         self.alive = True
         self.age = random.randint(16, 40)
         self.children_count = 0
         self.parents = []
+        self.role = None
+        self.enslaved = False
 
     def decide_action(self, tribe):
         roll = random.random()
@@ -98,3 +99,37 @@ class Agent:
                 self.alive = False
         if self.age >= 100:
             self.alive = False
+
+    def assign_role(self, tribe):
+        if self.age >= 60:
+            self.role = "elder"
+            return
+
+        role_counts = {"farmer": 0, "warrior": 0, "scholar": 0}
+        for a in tribe.agents:
+            if a.alive and a.role in role_counts:
+                role_counts[a.role] += 1
+
+        alive_count = len([a for a in tribe.agents if a.alive])
+        target = max(1, alive_count // 4)
+
+        needed = [r for r, count in role_counts.items() if count < target]
+
+        if needed:
+            scores = {}
+
+            for r in needed:
+                if r == "farmer":
+                    scores[r] = self.cooperation
+                elif r == "warrior":
+                    scores[r] = (self.strength + self.aggression) / 2
+                elif r == "scholar":
+                    scores[r] = self.intelligence
+            self.role = max(scores, key=scores.get)
+        else:
+            scores = {
+                "farmer": self.cooperation,
+                "warrior": (self.strength + self.aggression) / 2,
+                "scholar": self.intelligence,
+            }
+            self.role = max(scores, key=scores.get)

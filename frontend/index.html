@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Civilization Simulation</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; overflow: hidden; }
+    body { background: #0a0a0a; color: #e0e0e0; font-family: monospace; }
+    #app-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+    #topbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 12px; background: #111;
+      border-bottom: 1px solid #2a2a2a; flex-shrink: 0;
+    }
+    #topbar h1 { color: #c8a96e; font-size: 13px; letter-spacing: 2px; margin-right: auto; }
+
+    #main {
+      display: grid; grid-template-columns: 1fr 290px;
+      gap: 8px; padding: 8px; flex: 1; overflow: hidden; min-height: 0;
+    }
+    #left { display: grid; grid-template-rows: 1fr auto; gap: 8px; overflow: hidden; min-height: 0; position: relative; }
+    #right { display: flex; flex-direction: column; gap: 8px; overflow: hidden; min-height: 0; }
+    .panel {
+      background: #141414; border: 1px solid #2a2a2a;
+      padding: 10px; overflow: hidden;
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    .panel h2 {
+      color: #c8a96e; font-size: 11px; letter-spacing: 1px;
+      margin-bottom: 8px; border-bottom: 1px solid #2a2a2a;
+      padding-bottom: 5px; flex-shrink: 0;
+    }
+    .panel-scroll { overflow-y: auto; flex: 1; min-height: 0; }
+
+    button {
+      background: #1e1e1e; border: 1px solid #3a3a3a;
+      color: #ccc; padding: 5px 10px; cursor: pointer;
+      font-family: monospace; font-size: 11px;
+    }
+    button:hover { border-color: #c8a96e; color: #c8a96e; }
+    button.active { background: #2a1e08; border-color: #c8a96e; color: #c8a96e; }
+    button.danger { border-color: #553333; color: #c86e6e; }
+    button.danger:hover { border-color: #c86e6e; }
+    button.primary { background: #1a2e1a; border-color: #4a8a4a; color: #6ec87a; }
+    button.primary:hover { border-color: #6ec87a; }
+
+    .turn-label  { color: #555; font-size: 11px; }
+    .war-label   { color: #ff4444; font-size: 11px; }
+    .speed-label { color: #555; font-size: 10px; }
+    .divider     { width: 1px; height: 16px; background: #2a2a2a; margin: 0 2px; }
+
+    /* MAP */
+    #map-wrap {
+      position: relative; flex: 1; min-height: 0; overflow: hidden;
+      background: #0a0a0a; border: 1px solid #2a2a2a; cursor: grab;
+    }
+    #map-wrap.dragging { cursor: grabbing; }
+    #map-canvas { display: block; width: 100%; height: 100%; }
+    #minimap-canvas {
+      display: block; width:100%;height:auto;
+      border: 1px solid #444; background: #0a0a0a;
+      image-rendering: pixelated;
+    }
+    .map-zoom-controls {
+      position: absolute; top: 10px; left: 10px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .map-zoom-controls button { padding: 4px 8px; font-size: 14px; }
+
+    /* BOTTOM BAR */
+    .bottom-bar { display: flex; gap: 8px; flex-shrink: 0; }
+    .relation-row {
+      font-size: 10px; color: #777; padding: 3px 0;
+      display: flex; align-items: center; gap: 6px;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    .friendly { color: #6ec87a; }
+    .tense    { color: #c86e6e; }
+    .neutral  { color: #555; }
+    .at-war   { color: #ff4444; font-weight: bold; }
+
+    /* TRIBE CARDS */
+    .tribe-card {
+      border: 1px solid #2a2a2a; padding: 8px;
+      margin-bottom: 6px; cursor: pointer; transition: border-color 0.15s;
+    }
+    .tribe-card:hover { border-color: #3a3a3a; }
+    .tribe-name { font-size: 11px; font-weight: bold; margin-bottom: 5px; }
+    .tribe-stat { font-size: 10px; color: #666; margin: 1px 0; display: flex; justify-content: space-between; }
+    .tribe-stat span { color: #bbb; }
+
+    .resource-bar-wrap { margin: 3px 0; }
+    .resource-label { font-size: 9px; color: #555; display: flex; justify-content: space-between; margin-bottom: 2px; }
+    .resource-bar-bg { background: #1a1a1a; height: 5px; border-radius: 2px; overflow: hidden; }
+    .resource-bar-fill { height: 100%; border-radius: 2px; transition: width 0.3s; }
+
+    .agent-list { margin-top: 6px; }
+    .agent-row { font-size: 9px; color: #555; padding: 2px 0; border-bottom: 1px solid #1a1a1a; display: flex; justify-content: space-between; align-items: center; }
+    .role-badge { font-size: 8px; padding: 1px 4px; border-radius: 2px; background: #1e1e1e; color: #555; }
+    .role-farmer  { background: #0f2a0f; color: #6ec87a; }
+    .role-warrior { background: #2a0f0f; color: #c86e6e; }
+    .role-scholar { background: #0f1a2a; color: #6eaac8; }
+    .role-elder   { background: #2a2a0f; color: #c8c86e; }
+    .role-slave   { background: #2a0f2a; color: #c86ec8; }
+
+    .log-entry { font-size: 9px; color: #555; padding: 2px 0; border-bottom: 1px solid #161616; word-break: break-word; }
+
+    .legend { display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 0; flex-shrink: 0; }
+    .legend-item { font-size: 9px; display: flex; align-items: center; gap: 3px; color: #555; }
+    .legend-swatch { width: 8px; height: 8px; border-radius: 1px; flex-shrink: 0; }
+
+    /* MODAL */
+    .modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.75);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100;
+    }
+    .modal {
+      background: #141414; border: 1px solid #3a3a3a;
+      padding: 24px; width: 420px; max-width: 95vw;
+      max-height: 90vh; overflow-y: auto;
+    }
+    .modal h2 { color: #c8a96e; font-size: 14px; letter-spacing: 1px; margin-bottom: 20px; }
+    .modal h3 { color: #888; font-size: 10px; letter-spacing: 1px; margin: 16px 0 8px; text-transform: uppercase; }
+    .setting-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; gap: 12px;
+    }
+    .setting-label { font-size: 11px; color: #aaa; flex: 1; }
+    .setting-hint  { font-size: 9px; color: #555; margin-top: 2px; }
+    .setting-control { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+    .setting-value { font-size: 10px; color: #c8a96e; text-align: right; }
+
+    input[type=range] {
+      width: 140px; accent-color: #c8a96e; cursor: pointer;
+      background: transparent;
+    }
+    input[type=number] {
+      width: 70px; background: #1e1e1e; border: 1px solid #3a3a3a;
+      color: #e0e0e0; padding: 4px 8px; font-family: monospace; font-size: 11px;
+      text-align: right;
+    }
+    input[type=number]:focus { outline: none; border-color: #c8a96e; }
+
+    .toggle-row { display: flex; align-items: center; gap: 8px; }
+    .toggle {
+      width: 36px; height: 18px; background: #2a2a2a; border-radius: 9px;
+      cursor: pointer; position: relative; border: 1px solid #3a3a3a;
+      transition: background 0.2s;
+    }
+    .toggle.on { background: #2a4a2a; border-color: #6ec87a; }
+    .toggle-knob {
+      position: absolute; top: 2px; left: 2px;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #555; transition: left 0.2s, background 0.2s;
+    }
+    .toggle.on .toggle-knob { left: 20px; background: #6ec87a; }
+
+    .modal-footer {
+      display: flex; gap: 8px; justify-content: flex-end;
+      margin-top: 20px; padding-top: 16px; border-top: 1px solid #2a2a2a;
+    }
+    .warning-text { font-size: 10px; color: #c86e6e; margin-top: 16px; padding: 8px; background: #1e0f0f; border: 1px solid #3a1a1a; }
+  </style>
+</head>
+<body>
+<div id="app-shell"><div id="root"></div></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+const TRIBE_COLORS = ["#4a90d9","#d9734a","#4ad98a","#d9d44a","#a44ad9","#d94a90"];
+const TERRAIN_COLOR = { plains:"#2a3a1a", forest:"#1a3a1a", mountains:"#3a3a3a", river:"#1a3a5a" };
+
+function hexToRgb(hex) {
+  return { r:parseInt(hex.slice(1,3),16), g:parseInt(hex.slice(3,5),16), b:parseInt(hex.slice(5,7),16) };
+}
+
+const EVENT_ICONS = {
+  "war declared":"⚔️","assassinated":"🗡️","starved":"💀","conquered":"🏳️",
+  "expanded":"🗺️","traded":"💰","raided":"⚔️","peace":"🕊️",
+  "child":"🐣","coup":"👑","chaos":"💥","enslaved":"⛓️",
+};
+function getEventIcon(text) {
+  const lower = text.toLowerCase();
+  for (const [k,v] of Object.entries(EVENT_ICONS)) if (lower.includes(k)) return v;
+  return null;
+}
+function extractCoords(text) {
+  const m = text.match(/\((\d+),(\d+)\)/);
+  return m ? { x:parseInt(m[1]), y:parseInt(m[2]) } : null;
+}
+
+// ─── RESOURCE BAR ──────────────────────────────────────────────────────────
+function ResourceBar({ label, value, max, color }) {
+  const pct = Math.min(100, Math.round((value/max)*100));
+  return (
+    <div className="resource-bar-wrap">
+      <div className="resource-label"><span>{label}</span><span style={{color:"#aaa"}}>{Math.round(value)}</span></div>
+      <div className="resource-bar-bg"><div className="resource-bar-fill" style={{width:`${pct}%`,background:color}}/></div>
+    </div>
+  );
+}
+
+// ─── TRIBE CARD ────────────────────────────────────────────────────────────
+function TribeCard({ tribe, color, isSelected, onClick, atWar }) {
+  const RC = {farmer:"role-farmer",warrior:"role-warrior",scholar:"role-scholar",elder:"role-elder",slave:"role-slave"};
+  return (
+    <div className="tribe-card" style={{borderColor:isSelected?color:atWar?"#551111":"#2a2a2a"}} onClick={onClick}>
+      <div className="tribe-name" style={{color}}>
+        {atWar?"⚔️ ":""}{tribe.name}
+        <span style={{fontSize:9,color:"#444",fontWeight:"normal",marginLeft:6}}>{tribe.government}</span>
+      </div>
+      <div className="tribe-stat"><span>Leader</span><span>{tribe.leader}</span></div>
+      <div className="tribe-stat"><span>Pop</span><span>{tribe.population}</span></div>
+      <div className="tribe-stat"><span>Land</span><span>{tribe.land} tiles</span></div>
+      <ResourceBar label="🌾 Food"  value={tribe.food||0}  max={300} color="#6ec87a"/>
+      <ResourceBar label="🪵 Wood"  value={tribe.wood||0}  max={200} color="#a0724a"/>
+      <ResourceBar label="🪨 Stone" value={tribe.stone||0} max={200} color="#8a8a8a"/>
+      <ResourceBar label="💰 Gold"  value={tribe.gold||0}  max={200} color="#c8a96e"/>
+      <ResourceBar label="⚔ Aggr"  value={Math.round((tribe.aggression_score||0)*100)} max={100} color="#c86e6e"/>
+      <ResourceBar label="🏛 Stab"  value={Math.round((tribe.stability_score||0)*100)} max={100} color="#6eaac8"/>
+      {isSelected && (
+        <div className="agent-list">
+          {tribe.agents.map(a => (
+            <div key={a.name} className="agent-row">
+              <span style={{color:"#888"}}>{a.name}<span style={{color:"#444"}}> ({a.age})</span></span>
+              <span className={`role-badge ${RC[a.role]||""}`}>{a.role||"—"}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── SETTINGS MODAL ────────────────────────────────────────────────────────
+function SettingsModal({ onClose, onApply }) {
+  const [s, setS] = useState(null);
+
+  useEffect(() => {
+    fetch("/settings").then(r => r.json()).then(setS);
+  }, []);
+
+  if (!s) return (
+    <div className="modal-overlay">
+      <div className="modal"><div style={{color:"#555"}}>Loading settings...</div></div>
+    </div>
+  );
+
+  const set = (key, val) => setS(prev => ({...prev, [key]: val}));
+
+  const apply = () => {
+    fetch("/settings", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(s)
+    }).then(r => r.json()).then(state => { onApply(state); onClose(); });
+  };
+
+  return (
+    <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal">
+        <h2>⚙ SIMULATION SETTINGS</h2>
+
+        <h3>World</h3>
+        <div className="setting-row">
+          <div className="setting-label">
+            Number of Tribes
+            <div className="setting-hint">How many tribes start the simulation</div>
+          </div>
+          <div className="setting-control">
+            <input type="number" min="2" max="8" value={s.num_tribes}
+              onChange={e => set("num_tribes", parseInt(e.target.value))} />
+          </div>
+        </div>
+        <div className="setting-row">
+          <div className="setting-label">
+            World Width
+            <div className="setting-hint">Grid columns (5–100)</div>
+          </div>
+          <div className="setting-control">
+            <input type="number" min="5" max="30" value={s.world_width}
+              onChange={e => set("world_width", parseInt(e.target.value))} />
+          </div>
+        </div>
+        <div className="setting-row">
+          <div className="setting-label">
+            World Height
+            <div className="setting-hint">Grid rows (5–50)</div>
+          </div>
+          <div className="setting-control">
+            <input type="number" min="5" max="30" value={s.world_height}
+              onChange={e => set("world_height", parseInt(e.target.value))} />
+          </div>
+        </div>
+
+        <h3>Agents</h3>
+        <div className="setting-row">
+          <div className="setting-label">
+            Initial Agents Per Tribe
+            <div className="setting-hint">Starting population (3–20)</div>
+          </div>
+          <div className="setting-control">
+            <input type="number" min="3" max="20" value={s.initial_agents}
+              onChange={e => set("initial_agents", parseInt(e.target.value))} />
+          </div>
+        </div>
+        <div className="setting-row">
+          <div className="setting-label">
+            Mutation Rate
+            <div className="setting-hint">How much traits vary each generation</div>
+          </div>
+          <div className="setting-control">
+            <span className="setting-value">{s.mutation_rate.toFixed(2)}</span>
+            <input type="range" min="0" max="0.5" step="0.01" value={s.mutation_rate}
+              onChange={e => set("mutation_rate", parseFloat(e.target.value))} />
+          </div>
+        </div>
+
+        <h3>Chaos</h3>
+        <div className="setting-row">
+          <div className="setting-label">
+            Enable Chaos Events
+            <div className="setting-hint">Random disasters and deaths</div>
+          </div>
+          <div className="setting-control">
+            <div className={`toggle ${s.chaos_enabled?"on":""}`}
+              onClick={() => set("chaos_enabled", !s.chaos_enabled)}>
+              <div className="toggle-knob"/>
+            </div>
+          </div>
+        </div>
+        <div className="setting-row" style={{opacity: s.chaos_enabled ? 1 : 0.4}}>
+          <div className="setting-label">
+            Chaos Intensity
+            <div className="setting-hint">How severe chaos events are</div>
+          </div>
+          <div className="setting-control">
+            <span className="setting-value">{s.chaos_intensity.toFixed(2)}</span>
+            <input type="range" min="0" max="1" step="0.05" value={s.chaos_intensity}
+              disabled={!s.chaos_enabled}
+              onChange={e => set("chaos_intensity", parseFloat(e.target.value))} />
+          </div>
+        </div>
+
+        <div className="warning-text">
+          ⚠ Applying settings will reset the simulation. All progress will be lost.
+        </div>
+
+        <div className="modal-footer">
+          <button onClick={onClose}>Cancel</button>
+          <button className="primary" onClick={apply}>✓ Apply &amp; Reset</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── MAP CANVAS ────────────────────────────────────────────────────────────
+function MapCanvas({ state, tribeColorMap, warringTribes, eventMarkers }) {
+  const canvasRef  = useRef(null);
+  const rafRef     = useRef(null);
+  const stateRef   = useRef(state);
+  const markersRef = useRef(eventMarkers);
+  const camRef     = useRef({ x:0, y:0, zoom:1 });
+  const dragRef    = useRef(null);
+  const wrapRef    = useRef(null);
+
+  useEffect(() => { stateRef.current = state; },         [state]);
+  useEffect(() => { markersRef.current = eventMarkers; }, [eventMarkers]);
+
+  const clampCam = useCallback((cam, W, H, cols, rows) => {
+    const tw = (W / cols) * cam.zoom;
+    const th = (H / rows) * cam.zoom;
+    const maxX = Math.max(0, tw * cols - W);
+    const maxY = Math.max(0, th * rows - H);
+    cam.x = Math.max(0, Math.min(cam.x, maxX));
+    cam.y = Math.max(0, Math.min(cam.y, maxY));
+  }, []);
+
+  const zoom = useCallback((delta) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const s = stateRef.current;
+    if (!s) return;
+    const cam = camRef.current;
+    const W = canvas.offsetWidth;
+    const H = canvas.offsetHeight;
+    const oldZoom = cam.zoom;
+    cam.zoom = Math.max(1, Math.min(6, cam.zoom + delta));
+    // zoom toward center
+    const cx = W / 2;
+    const cy = H / 2;
+    cam.x = (cam.x + cx) * (cam.zoom / oldZoom) - cx;
+    cam.y = (cam.y + cy) * (cam.zoom / oldZoom) - cy;
+    clampCam(cam, W, H, s.world.width, s.world.height);
+  }, [clampCam]);
+
+  const resetView = useCallback(() => {
+    camRef.current = { x:0, y:0, zoom:1 };
+  }, []);
+
+  // drag handlers
+  const onMouseDown = useCallback((e) => {
+    dragRef.current = { sx: e.clientX, sy: e.clientY, cx: camRef.current.x, cy: camRef.current.y };
+    wrapRef.current?.classList.add("dragging");
+  }, []);
+
+  const onMouseMove = useCallback((e) => {
+    if (!dragRef.current) return;
+    const s = stateRef.current;
+    if (!s) return;
+    const canvas = canvasRef.current;
+    const dx = e.clientX - dragRef.current.sx;
+    const dy = e.clientY - dragRef.current.sy;
+    camRef.current.x = dragRef.current.cx - dx;
+    camRef.current.y = dragRef.current.cy - dy;
+    clampCam(camRef.current, canvas.offsetWidth, canvas.offsetHeight, s.world.width, s.world.height);
+  }, [clampCam]);
+
+  const onMouseUp = useCallback(() => {
+    dragRef.current = null;
+    wrapRef.current?.classList.remove("dragging");
+  }, []);
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const s = stateRef.current;
+    if (!s) return;
+    const W = canvas.width  = canvas.offsetWidth;
+    const H = canvas.height = canvas.offsetHeight;
+    const ctx = canvas.getContext("2d");
+    const cols = s.world.width;
+    const rows = s.world.height;
+    const cam  = camRef.current;
+    const tw   = (W / cols) * cam.zoom;
+    const th   = (H / rows) * cam.zoom;
+    const now  = performance.now();
+    const pulse = 0.55 + 0.45 * Math.sin(now / 280);
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(-cam.x, -cam.y);
+
+    for (const tile of s.world.tiles) {
+      const px    = tile.x * tw;
+      const py    = tile.y * th;
+      const isRiver = tile.has_river || tile.terrain === "river";
+      const atWar   = tile.owner && warringTribes.has(tile.owner);
+      const color   = isRiver ? "#1a3a5a"
+        : tile.owner ? (tribeColorMap[tile.owner]||"#888")
+        : (TERRAIN_COLOR[tile.terrain]||"#222");
+      const rgb   = hexToRgb(color);
+      let alpha   = isRiver ? 0.9 : tile.owner ? 0.8 : 0.5;
+      if (atWar) alpha *= pulse;
+      ctx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha})`;
+      ctx.fillRect(px, py, tw+0.5, th+0.5);
+      if (atWar) {
+        ctx.strokeStyle = `rgba(255,50,50,${0.35+0.65*pulse})`;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px+0.5, py+0.5, tw-1, th-1);
+      }
+    }
+
+    // borders
+    const tileMap = {};
+    for (const t of s.world.tiles) tileMap[`${t.x},${t.y}`] = t;
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(0,0,0,0.5)";
+    for (const tile of s.world.tiles) {
+      const px = tile.x*tw, py = tile.y*th;
+      const r = tileMap[`${tile.x+1},${tile.y}`];
+      const b = tileMap[`${tile.x},${tile.y+1}`];
+      if (r && tile.owner!==r.owner && (tile.owner||r.owner)) {
+        ctx.beginPath(); ctx.moveTo(px+tw,py); ctx.lineTo(px+tw,py+th); ctx.stroke();
+      }
+      if (b && tile.owner!==b.owner && (tile.owner||b.owner)) {
+        ctx.beginPath(); ctx.moveTo(px,py+th); ctx.lineTo(px+tw,py+th); ctx.stroke();
+      }
+    }
+
+    // event markers
+    const alive = [];
+    for (const m of markersRef.current) {
+      const age = (now - m.born) / 1000;
+      if (age > 3) continue;
+      alive.push(m);
+      const fa  = age < 0.3 ? age/0.3 : age > 2 ? 1-(age-2) : 1;
+      const rise = age * 22;
+      const mx = m.x*tw + tw/2;
+      const my = m.y*th + th/2 - rise;
+      ctx.globalAlpha = fa;
+      ctx.font = `${Math.max(10,Math.min(tw*0.7,18))}px serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(m.icon, mx, my);
+      ctx.globalAlpha = 1;
+    }
+    markersRef.current = alive;
+
+    ctx.restore();
+    rafRef.current = requestAnimationFrame(draw);
+  }, [tribeColorMap, warringTribes]);
+
+  useEffect(() => {
+    rafRef.current = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [draw]);
+
+  return (
+    <div ref={wrapRef} id="map-wrap"
+      onMouseDown={onMouseDown}
+      onMouseMove={onMouseMove}
+      onMouseUp={onMouseUp}
+      onMouseLeave={onMouseUp}>
+      <canvas ref={canvasRef} id="map-canvas" />
+      <div className="map-zoom-controls">
+        <button onClick={() => zoom(0.5)} title="Zoom in">+</button>
+        <button onClick={() => zoom(-0.5)} title="Zoom out">−</button>
+        <button onClick={resetView} title="Reset view" style={{fontSize:10}}>⌂</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── MINIMAP ───────────────────────────────────────────────────────────────
+function Minimap({ state, tribeColorMap, warringTribes }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    if (!state || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const cols = state.world.width, rows = state.world.height;
+    const sc = 3;
+    canvas.width = cols*sc; canvas.height = rows*sc;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for (const tile of state.world.tiles) {
+      const isRiver = tile.has_river || tile.terrain==="river";
+      const color = isRiver ? "#1a3a5a"
+        : tile.owner ? (tribeColorMap[tile.owner]||"#888")
+        : (TERRAIN_COLOR[tile.terrain]||"#222");
+      ctx.globalAlpha = tile.owner ? 0.9 : 0.5;
+      ctx.fillStyle = color;
+      ctx.fillRect(tile.x*sc, tile.y*sc, sc, sc);
+      if (tile.owner && warringTribes.has(tile.owner)) {
+        ctx.globalAlpha = 0.4;
+        ctx.fillStyle = "#ff3333";
+        ctx.fillRect(tile.x*sc, tile.y*sc, sc, sc);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }, [state, tribeColorMap, warringTribes]);
+
+  const size = state ? Math.min(150, state.world.width*3) : 90;
+  return <canvas ref={canvasRef} id="minimap-canvas" style={{width:size,height:size}} title="Minimap"/>;
+}
+
+// ─── APP ───────────────────────────────────────────────────────────────────
+function App() {
+  const [state,         setState]        = useState(null);
+  const [logs,          setLogs]         = useState([]);
+  const [autoRun,       setAutoRun]      = useState(false);
+  const [autoSpeed,     setAutoSpeed]    = useState(800);
+  const [selectedTribe, setSelectedTribe] = useState(null);
+  const [showSettings,  setShowSettings] = useState(false);
+  const [logCollapsed,  setLogCollapsed] = useState(false) 
+
+  const wsRef           = useRef(null);
+  const autoRef         = useRef(null);
+  const logEndRef       = useRef(null);
+  const eventMarkersRef = useRef([]);
+
+  useEffect(() => {
+    fetch("/state").then(r=>r.json()).then(setState);
+    wsRef.current = new WebSocket(`ws://${location.host}/ws`);
+    wsRef.current.onmessage = (e) => {
+      const msg = e.data;
+      setLogs(prev => [...prev.slice(-400), msg]);
+      const icon = getEventIcon(msg);
+      if (icon) {
+        const coords = extractCoords(msg);
+        if (coords) {
+          eventMarkersRef.current = [...eventMarkersRef.current,
+            {...coords, icon, born: performance.now()}];
+        }
+      }
+    };
+    return () => wsRef.current?.close();
+  }, []);
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior:"smooth" });
+  }, [logs]);
+
+  const advanceTurn = useCallback(() => {
+    fetch("/turn",{method:"POST"}).then(r=>r.json()).then(setState);
+  }, []);
+
+  const reset = () => {
+    fetch("/reset",{method:"POST"}).then(r=>r.json()).then(s=>{
+      setState(s); setLogs([]); setAutoRun(false); eventMarkersRef.current=[];
+    });
+  };
+
+  useEffect(() => {
+    if (autoRun) autoRef.current = setInterval(advanceTurn, autoSpeed);
+    else clearInterval(autoRef.current);
+    return () => clearInterval(autoRef.current);
+  }, [autoRun, advanceTurn, autoSpeed]);
+
+  if (!state) return <div style={{padding:20,color:"#555"}}>Initializing...</div>;
+
+  const tribeColorMap = {};
+  state.tribes.forEach((t,i) => tribeColorMap[t.name]=TRIBE_COLORS[i%TRIBE_COLORS.length]);
+  const warringTribes = new Set();
+  (state.wars||[]).forEach(w=>{warringTribes.add(w.tribes[0]);warringTribes.add(w.tribes[1]);});
+
+  const SPEEDS = [{label:"🐢",value:2000},{label:"🚶",value:800},{label:"🏃",value:300},{label:"⚡",value:80}];
+
+  return (
+    <div id="app-shell">
+      {showSettings && (
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          onApply={(newState) => {
+            setState(newState);
+            setLogs([]);
+            setAutoRun(false);
+            eventMarkersRef.current = [];
+          }}
+        />
+      )}
+
+      <div id="topbar">
+        <h1>⚔ AI CIVILIZATION</h1>
+        <button onClick={advanceTurn}>▶ Next</button>
+        <button className={autoRun?"active":""} onClick={()=>setAutoRun(p=>!p)}>
+          {autoRun?"⏸ Pause":"⏩ Auto"}
+        </button>
+        <button onClick={reset}>↺ Reset</button>
+        <div className="divider"/>
+        <span className="speed-label">Speed:</span>
+        {SPEEDS.map(s=>(
+          <button key={s.value} className={autoSpeed===s.value?"active":""} onClick={()=>setAutoSpeed(s.value)} title={`${s.value}ms/turn`}>
+            {s.label}
+          </button>
+        ))}
+        <div className="divider"/>
+        <button onClick={()=>setShowSettings(true)} title="Settings">⚙</button>
+        <div className="divider"/>
+        <span className="turn-label">Turn {state.turn}</span>
+        {warringTribes.size>0 && <span className="war-label">⚔️ WAR</span>}
+      </div>
+
+      <div id="main">
+        <div id="left">
+          <MapCanvas
+            state={state}
+            tribeColorMap={tribeColorMap}
+            warringTribes={warringTribes}
+            eventMarkers={eventMarkersRef.current}
+          />
+<div className="bottom-bar">
+
+  {/* MINIMAP PANEL */}
+  <div className="panel" style={{ width: 170 }}>
+    <h2>🗺 MINIMAP</h2>
+    <Minimap
+      state={state}
+      tribeColorMap={tribeColorMap}
+      warringTribes={warringTribes}
+    />
+  </div>
+
+  {/* RELATIONS PANEL */}
+  <div className="panel" style={{ flex: 1 }}>
+    <h2>🤝 RELATIONS</h2>
+
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+        gap: 8,
+      }}
+    >
+      {Object.entries(state.relations).map(([key, stance]) => {
+        const [a, b] = key.split("|");
+        const isWar =
+          warringTribes.has(a) && warringTribes.has(b);
+
+        return (
+          <div key={key} className="relation-row">
+            <span style={{ color: tribeColorMap[a] }}>{a}</span>
+            <span className={isWar ? "at-war" : stance}>
+              {isWar ? "⚔ WAR" : stance}
+            </span>
+            <span style={{ color: tribeColorMap[b] }}>{b}</span>
+          </div>
+        );
+      })}
+    </div>
+  </div>
+
+  {/* LEGEND PANEL */}
+  <div className="panel" style={{ minWidth: 140 }}>
+    <h2>🗺 LEGEND</h2>
+
+    <div className="legend" style={{ flexDirection: "column" }}>
+      {state.tribes.map(t => (
+        <div key={t.name} className="legend-item">
+          <div
+            className="legend-swatch"
+            style={{ background: tribeColorMap[t.name] }}
+          />
+          <span
+            style={{
+              color: warringTribes.has(t.name)
+                ? "#c86e6e"
+                : "#666",
+            }}
+          >
+            {t.name}
+            {warringTribes.has(t.name) ? " ⚔️" : ""}
+          </span>
+        </div>
+      ))}
+
+      <div className="legend-item"><div className="legend-swatch" style={{background:"#2a3a1a"}}/> Plains</div>
+      <div className="legend-item"><div className="legend-swatch" style={{background:"#1a3a1a"}}/> Forest</div>
+      <div className="legend-item"><div className="legend-swatch" style={{background:"#3a3a3a"}}/> Mountains</div>
+      <div className="legend-item"><div className="legend-swatch" style={{background:"#1a3a5a"}}/> River</div>
+    </div>
+  </div>
+
+</div>
+</div>
+        <div id="right">
+          <div className="panel" style={{minHeight:0}}>
+            <h2>🏛 TRIBES</h2>
+            <div className="panel-scroll">
+              {state.tribes.map(t=>(
+                <TribeCard key={t.name} tribe={t} color={tribeColorMap[t.name]}
+                  isSelected={selectedTribe===t.name} atWar={warringTribes.has(t.name)}
+                  onClick={()=>setSelectedTribe(selectedTribe===t.name?null:t.name)}/>
+              ))}
+            </div>
+          </div>
+          <div className="panel" style={{
+          minHeight: 0,
+          flex: logCollapsed ? 34 : "100%",
+          transition: "height 0.25s ease",
+          overflow: "hidden"
+          }}>
+          <h2 style={{cursor:"pointer", userSelect:"none", display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom: logCollapsed ? 0 : undefined}}
+              onClick={() => setLogCollapsed(p => !p)}>
+              <span>📜 EVENT LOG</span>
+              <span style={{fontSize:10, color:"#555"}}>{logCollapsed ? "▲ expand" : "▼ collapse"}</span>
+          </h2>
+          {!logCollapsed && (
+              <div className="panel-scroll">
+              {logs.map((entry,i)=>{
+                  const icon=getEventIcon(entry);
+                  return (
+                  <div key={i} className="log-entry">
+                      {icon&&<span style={{marginRight:4}}>{icon}</span>}{entry}
+                  </div>
+                  );
+              })}
+              <div ref={logEndRef}/>
+              </div>
+          )}
+          </div>
+
+
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
