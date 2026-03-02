@@ -100,6 +100,8 @@ def get_state():
                     "resources_richness": tile.resource_richness,
                     "strategic_value": tile.strategic_value,
                     "has_river": tile.has_river,
+                    "contested": getattr(tile, "contested", False),
+                    "influenced_by": getattr(tile, "influenced_by", []),
                 }
                 for row in world.grid
                 for tile in row
@@ -164,6 +166,8 @@ def run_turn():
 
     for tribe in tribes:
         world.expand_tribe(tribe)
+
+    world.update_river_influence(tribes)
 
     if config.ENABLE_CHAOS and turn % config.CHAOS_FREQUENCY == 0:
         victim_tribe = random.choice(tribes)

@@ -21,7 +21,7 @@ class WarManager:
         key = self._key(a, b)
         if key not in self.active_wars:
             self.active_wars[key] = 0
-            log(" WAR DECLARED: {a.name} vs {b.name}!")
+            log(f"⚔️  WAR DECLARED: {a.name} vs {b.name}!")
 
     def update(self, tribes, relations, world):
         self._check_for_new_wars(tribes, relations, world)
@@ -41,6 +41,7 @@ class WarManager:
                 # auto trigger
                 if relations.get_tense_duration(a, b) >= WAR_TENSE_THRESHOLD:
                     self.declare_war(a, b)
+                    relations.record_event(a, b, "war")
                     continue
 
                 # leader-driven
@@ -77,8 +78,8 @@ class WarManager:
 
     def _take_casualties(self, tribe, count):
         casualties = []
-        warriors = [a for a in tribe.agents if a.alive and a.role == "warriors"]
-        civilians = [a for a in tribe.agents if a.alive and a.role != "warriors"]
+        warriors = [a for a in tribe.agents if a.alive and a.role == "warrior"]
+        civilians = [a for a in tribe.agents if a.alive and a.role != "warrior"]
 
         for _ in range(count):
             if warriors:
@@ -91,7 +92,7 @@ class WarManager:
                 break
             victim.alive = False
             casualties.append(victim)
-            log(f"{victim.name} ({tribe.name} died in battle!) ")
+            log(f"💀 {victim.name} ({tribe.name} died in battle!")
         return casualties
 
     def _capture_agents(self, loser, winner, count):
@@ -121,7 +122,7 @@ class WarManager:
         tx, ty = random.choice(candidates)
         loser.territory.remove((tx, ty))
         winner.territory.append((tx, ty))
-        world.grid[tx][ty].owner = winner.name
+        world.grid[ty][tx].owner = winner.name
         loser.land = max(0, loser.land - 1)
         winner.land += 1
         log(f"    {winner.name} seized tile ({tx}, {ty}) from {loser.name}!")

@@ -369,9 +369,40 @@ function MapCanvas({ state, tribeColorMap, warringTribes, eventMarkers }) {
   const rafRef     = useRef(null);
   const stateRef   = useRef(state);
   const markersRef = useRef(eventMarkers);
-  const camRef     = useRef({ x:0, y:0, zoom:1 });
+  const camRef     = useRef({ x:0, y:0, zoom:1});
+  const INITIAL_ZOOM = 2.5
   const dragRef    = useRef(null);
   const wrapRef    = useRef(null);
+
+  useEffect(() => {
+  if (!state) return;
+
+  const canvas = canvasRef.current;
+  if (!canvas) return;
+
+  const W = canvas.offsetWidth;
+  const H = canvas.offsetHeight;
+
+  const cols = state.world.width;
+  const rows = state.world.height;
+
+  const cam = camRef.current;
+
+  // run once
+  if (cam._initialized) return;
+
+  cam.zoom = INITIAL_ZOOM;
+
+  const tw = (W / cols) * cam.zoom;
+  const th = (H / rows) * cam.zoom;
+
+  cam.x = (tw * cols - W) / 2;
+  cam.y = (th * rows - H) / 2;
+
+  clampCam(cam, W, H, cols, rows);
+
+  cam._initialized = true;
+}, [state, clampCam]);
 
   useEffect(() => { stateRef.current = state; },         [state]);
   useEffect(() => { markersRef.current = eventMarkers; }, [eventMarkers]);
@@ -404,7 +435,21 @@ function MapCanvas({ state, tribeColorMap, warringTribes, eventMarkers }) {
   }, [clampCam]);
 
   const resetView = useCallback(() => {
-    camRef.current = { x:0, y:0, zoom:1 };
+    const canvas = canvasRef.current;
+    const s = stateRef.current;
+    if (!canvas || !s) return;
+
+    const W = canvas.offsetWidth;
+    const H = canvas.offsetHeight;
+
+    const cam = camRef.current;
+    cam.zoom = INITIAL_ZOOM;
+
+    const tw = (W / s.world.width) * cam.zoom;
+    const th = (H / s.world.height) * cam.zoom;
+
+    cam.x = (tw * s.world.width - W) / 2;
+    cam.y = (th * s.world.height - H) / 2;
   }, []);
 
   // drag handlers
@@ -544,7 +589,8 @@ function Minimap({ state, tribeColorMap, warringTribes }) {
     ctx.clearRect(0,0,canvas.width,canvas.height);
     for (const tile of state.world.tiles) {
       const isRiver = tile.has_river || tile.terrain==="river";
-      const color = isRiver ? "#1a3a5a"
+      const isContested = tile.contested;
+      const color = isRiver ? (isContested ? "#3a2a5a" : "#1a3a5a")
         : tile.owner ? (tribeColorMap[tile.owner]||"#888")
         : (TERRAIN_COLOR[tile.terrain]||"#222");
       ctx.globalAlpha = tile.owner ? 0.9 : 0.5;
@@ -737,6 +783,8 @@ function App() {
       <div className="legend-item"><div className="legend-swatch" style={{background:"#1a3a1a"}}/> Forest</div>
       <div className="legend-item"><div className="legend-swatch" style={{background:"#3a3a3a"}}/> Mountains</div>
       <div className="legend-item"><div className="legend-swatch" style={{background:"#1a3a5a"}}/> River</div>
+      <div className="legend-item"><div className="legend-swatch" style={{background:"#3a2a5a"}}/> Contested River</div>
+      
     </div>
   </div>
 

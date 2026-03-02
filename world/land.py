@@ -24,6 +24,8 @@ class Tile:
         self.y = y
         self.elevation = elevation
         self.has_river = False
+        self.influenced_by = []
+        self.contested = False
 
         if elevation > 0.3:
             self.terrain = "mountains"
@@ -160,20 +162,48 @@ class WorldMap:
             return
 
         candidates = []
+        owned_set = set(tribe.territory)
+        seen = set()
         for x, y in tribe.territory:
             for tile in self.get_adjacent(x, y):
-                if tile.owner is None and not tile.has_river:
+                if tile.owner is None and (tile.x, tile.y) not in seen:
+                    if tile.owner == "river" and not self.is_narrow_river(
+                        tile.x, tile.y
+                    ):
+                        continue
+                    seen.add((tile.x, tile.y))
                     candidates.append(tile)
 
         if not candidates:
             return
 
-        target = max(candidates, key=lambda t: t.resource_richness)
+        hx, hy = getattr(tribe, "home_tile", (0, 0))
+        max_dist = max(config.WORLD_WIDTH, config.WORLD_HEIGHT)
 
-        # mountains cost more to expand into
-        cost = config.EXPANSION_COST
-        if target.terrain == "mountains":
+        def score_tile(tile):
+            neighbors = self.get_adjacent(tile.x, tile.y)
+            owned_neighbors = sum(1 for n in neighbors if (n.x, n.y) in owned_set)
+            contiguity = owned_neighbors / max(1, len(neighbors))
+
+            richness = tile.resource_richness / 20.0
+
+            dist = abs(tile.x - hx) + abs(tile.y - hy)
+            proximity = 1.0 - (dist / max_dist)
+
+            return (
+                config.EXPANSION_CONTIGUITY_WEIGHT * contiguity
+                + config.EXPANSION_RICHNESS_WEIGHT * richness
+                + config.EXPANSION_PROXIMITY_WEIGHT * proximity
+            )
+
+        target = max(candidates, key=score_tile)
+
+        if target.terrain == "river":
+            cost = int(config.EXPANSION_COST * config.RIVER_CROSSING_COST_MULTIPLIER)
+        elif target.terrain == "mountains":
             cost = config.EXPANSION_COST * config.MOUNTAIN_EXPANSION_MULTIPLIER
+        else:
+            cost = config.EXPANSION_COST
 
         if tribe.resources < cost:
             return
@@ -182,7 +212,7 @@ class WorldMap:
         tribe.territory.append((target.x, target.y))
         tribe.land += 1
         tribe.resources -= cost
-        log(f"🗺️  {tribe.name} expanded to ({target.x},{target.y}) [{target.terrain}]")
+        log(f"{tribe.name} expanded to ({target.x},{target.y}) [{target.terrain}]")
 
     def produce_resources(self, tribe):
         total = 0
@@ -222,3 +252,51 @@ class WorldMap:
             log(
                 f"  {tribe.name}: {len(tiles)} tiles | {terrains} | {rivers} river tiles"
             )
+
+    def update_river_influence(self, tribes):
+        for row in self.grid:
+            for tile in row:
+                if tile.terrain == "river":
+                    tile.influenced_by = []
+                    tile.contested = False
+
+        tribe_territories = {t.name: set(t.territory) for t in tribes}
+
+        for row in self.grid:
+            for tile in row:
+                if tile.terrain != "river":
+                    continue
+                for neighbor in self.get_adjacent(tile.x, tile.y):
+                    if neighbor.terrain != "river":
+                        for name, territory in tribe_territories.items():
+                            if (neighbor.x, neighbor.y) in territory:
+                                if name not in tile.influenced_by:
+                                    tile.influenced_by.append(name)
+
+        for row in self.grid:
+            for tile in row:
+                if tile.terrain == "river" and len(tile.influenced_by) > 1:
+                    tile.contested = True
+
+    def get_contested_rivers(self):
+        return [
+            tile
+            for row in self.grid
+            for tile in row
+            if tile.terrain == "river" and tile.contested
+        ]
+
+    def is_narrow_river(self, x, y):
+        horizontal_river = (
+            self.get_tile(x - 1, y)
+            and self.get_tile(x - 1, y).terrain == "river"
+            or self.get_tile(x + 1, y)
+            and self.get_tile(x + 1, y).terrain == "river"
+        )
+        vertical_river = (
+            self.get_tile(x, y - 1)
+            and self.get_tile(x, y - 1).terrain == "river"
+            or self.get_tile(x, y + 1)
+            and self.get_tile(x, y + 1).terrain == "river"
+        )
+        return not (horizontal_river and vertical_river)
